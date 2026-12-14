@@ -1,34 +1,27 @@
 # Nexus AI — Roadmap
 
-## Phase 1: Understand existing (DONE)
+## Phase 1: Understand Existing (DONE)
 
 ## Phase 2: Documentation (DONE)
 
-## Phase 3: Backup and remove old folders (DONE - backup created)
+## Phase 3: Clean Structure & Core Chat (DONE)
 
-## Phase 4: Clean structure (DONE)
+## Phase 4: Core Features & Polish (DONE)
 
-## Phase 5: Incremental rebuild
+1. Project structure, CI workflow, and docs (DONE)
+2. Flutter frontend setup & responsive UI with `WelcomeView` / `HolographicOrb` (DONE)
+3. Python FastAPI backend setup (`OllamaProvider`, SSE `/chat/stream`, `/upload`, `/models`, `/health`) (DONE)
+4. API communication, streaming UI + Stop button, resend / edit-and-resend AI replies, attachment uploads (DONE)
+5. Cloud provider support (`openai`, `anthropic`, `google`, `auto` failover) (DONE)
+6. Settings screen (backend URL, connection test, provider/model switching, streaming toggle, theme) (DONE)
+7. English / Arabic (`en` / `ar`) localization with RTL support (DONE)
+8. Microphone STT dictation, TTS (`flutter_tts`), and `RealLiveVoiceService` (DONE)
+9. Automated tests (`pytest` + `flutter analyze` + `flutter test`) and GitHub Actions CI (DONE)
 
-1. Project structure and docs (DONE)
-2. Flutter frontend setup (IN PROGRESS)
-3. Python backend setup (IN PROGRESS)
-4. API communication
-5. Local database
-6. Online DB and sync
-7. Auth and accounts
-8. AI provider management and model switching
-9. Chat and conversation history
-10. Math problem solving
-11. English learning
-12. Arabic/English handling
-13. Microphone input and STT
-14. TTS and voice settings
-15. Offline behavior
-16. LMS integrations (n8n)
-17. Settings and app management
-18. Tests and docs
+## Phase 5: Future Expansion (PLANNED)
 
-## Phase 6: GitHub integration (IN PROGRESS)
-
-## Phase 7: Development rules (ONGOING)
+- Local SQLite persistence + cloud sync
+- Auth and user accounts
+- Dedicated Math problem solving & English learning modules
+- Web search / MCP tool calling
+- LMS integrations (n8n)
