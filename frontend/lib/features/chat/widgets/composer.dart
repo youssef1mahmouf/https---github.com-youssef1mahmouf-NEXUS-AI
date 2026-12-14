@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/models/conversation.dart';
 import '../../../core/services/attachment_service.dart';
 import '../../../core/services/live_voice_service.dart';
@@ -27,6 +28,7 @@ class _ComposerState extends State<Composer> {
   final List<Attachment> _pending = [];
   bool _listening = false;
   bool _isSending = false;
+
   @override
   void dispose() {
     _ctrl.dispose();
@@ -36,14 +38,16 @@ class _ComposerState extends State<Composer> {
   Future<void> _toggleDictation() async {
     if (_listening) {
       await widget.speech.stopListening();
+      if (!mounted) return;
       setState(() => _listening = false);
       return;
     }
     final ok = await widget.speech.initialize();
-    if (!ok) return;
+    if (!ok || !mounted) return;
     setState(() => _listening = true);
     await widget.speech.startListening(
       onResult: (text) {
+        if (!mounted) return;
         _ctrl.text = text;
         _ctrl.selection = TextSelection.fromPosition(
           TextPosition(offset: text.length),
@@ -56,38 +60,25 @@ class _ComposerState extends State<Composer> {
     final text = _ctrl.text;
     final atts = List<Attachment>.from(_pending);
     final chat = context.read<ChatProvider>();
+
+    final hasTextOrAttachments = text.trim().isNotEmpty || atts.isNotEmpty;
+    if (!hasTextOrAttachments || _isSending) return;
+
     setState(() => _isSending = true);
 
-    // Check if we have an active conversation and something to send.
-    // We do NOT check hasError here because sendMessage() in the provider
-    // will handle error setting/clearing appropriately; blocking here with a
-    // stale error would prevent the user from sending after creating a new conversation.
-    final hasActiveConv = chat.activeConversation != null;
-    final hasTextOrAttachments = text.trim().isNotEmpty || atts.isNotEmpty;
-
-    if (!hasTextOrAttachments) {
-      setState(() => _isSending = false);
-      return;
+    try {
+      if (chat.activeConversation == null) {
+        await chat.createConversation();
+        if (!mounted) return;
+      }
+      await chat.sendMessage(text, attachments: atts);
+    } finally {
+      if (mounted) {
+        setState(() => _isSending = false);
+      }
     }
 
-    // If there's no active conversation, create a new one automatically.
-    // This enables the "type and send immediately" flow without requiring
-    // the user to explicitly click "New Conversation" first.
-    if (!hasActiveConv) {
-      // Create a new conversation automatically
-      await chat.createConversation();
-      if (!mounted) return;
-      // Now send the message into this new conversation
-      await context.read<ChatProvider>().sendMessage(text, attachments: atts);
-    } else {
-      // There's an active conversation - send message into it
-      await context.read<ChatProvider>().sendMessage(text, attachments: atts);
-    }
-
-    setState(() => _isSending = false);
-
-    // Only clear input if no error occurred (checked via provider after rebuild)
-    if (chat.error == null) {
+    if (mounted && chat.error == null) {
       _ctrl.clear();
       _pending.clear();
     }
@@ -96,6 +87,7 @@ class _ComposerState extends State<Composer> {
   @override
   Widget build(BuildContext context) {
     final chat = context.watch<ChatProvider>();
+    final strings = AppStrings.of(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       child: Column(
@@ -138,21 +130,22 @@ class _ComposerState extends State<Composer> {
               PopupMenuButton<String>(
                 icon: const Icon(Icons.attach_file),
                 onSelected: (v) async {
+                  List<Attachment> picked;
                   if (v == 'image') {
-                    final r = await widget.attachments.pickImages();
-                    if (r.isNotEmpty) setState(() => _pending.addAll(r));
+                    picked = await widget.attachments.pickImages();
                   } else if (v == 'video') {
-                    final r = await widget.attachments.pickVideos();
-                    if (r.isNotEmpty) setState(() => _pending.addAll(r));
+                    picked = await widget.attachments.pickVideos();
                   } else {
-                    final r = await widget.attachments.pickFiles();
-                    if (r.isNotEmpty) setState(() => _pending.addAll(r));
+                    picked = await widget.attachments.pickFiles();
+                  }
+                  if (mounted && picked.isNotEmpty) {
+                    setState(() => _pending.addAll(picked));
                   }
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'image', child: Text('Images')),
-                  PopupMenuItem(value: 'video', child: Text('Videos')),
-                  PopupMenuItem(value: 'file', child: Text('Files')),
+                itemBuilder: (_) => [
+                  PopupMenuItem(value: 'image', child: Text(strings.images)),
+                  PopupMenuItem(value: 'video', child: Text(strings.videos)),
+                  PopupMenuItem(value: 'file', child: Text(strings.files)),
                 ],
               ),
               StreamBuilder<LiveVoiceState>(
@@ -160,12 +153,11 @@ class _ComposerState extends State<Composer> {
                 initialData: widget.liveVoice.state,
                 builder: (ctx, snap) {
                   final st = snap.data ?? LiveVoiceState.idle;
-                  final active =
-                      st == LiveVoiceState.listening ||
-                      st == LiveVoiceState.connecting;
+                  final active = st != LiveVoiceState.idle &&
+                      st != LiveVoiceState.error;
                   return IconButton(
-                    tooltip: 'Live voice',
-                    icon: Icon(active ? Icons.graphic_eq : Icons.mic_none),
+                    tooltip: '${strings.liveVoice} (${st.name})',
+                    icon: Icon(active ? Icons.graphic_eq : Icons.record_voice_over),
                     color: active ? Colors.redAccent : null,
                     onPressed: () async {
                       if (active) {
@@ -173,13 +165,13 @@ class _ComposerState extends State<Composer> {
                       } else {
                         await widget.liveVoice.start();
                       }
-                      setState(() {});
+                      if (mounted) setState(() {});
                     },
                   );
                 },
               ),
               IconButton(
-                tooltip: 'Dictate',
+                tooltip: strings.dictate,
                 icon: Icon(_listening ? Icons.mic : Icons.mic_none),
                 color: _listening ? Colors.redAccent : null,
                 onPressed: _toggleDictation,
@@ -190,7 +182,7 @@ class _ComposerState extends State<Composer> {
                   minLines: 1,
                   maxLines: 5,
                   decoration: InputDecoration(
-                    hintText: 'Message Nexus AI...',
+                    hintText: strings.messageHint,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(24),
                     ),
@@ -203,14 +195,34 @@ class _ComposerState extends State<Composer> {
                 ),
               ),
               const SizedBox(width: 8),
-              FilledButton(
-                onPressed: _isSending ? null : _send,
-                style: FilledButton.styleFrom(
-                  shape: const CircleBorder(),
-                  padding: const EdgeInsets.all(14),
+              if (chat.isStreaming)
+                FilledButton(
+                  onPressed: chat.cancelStream,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Theme.of(context).colorScheme.error,
+                    shape: const CircleBorder(),
+                    padding: const EdgeInsets.all(14),
+                  ),
+                  child: Tooltip(
+                    message: strings.stopGenerating,
+                    child: const Icon(Icons.stop_rounded),
+                  ),
+                )
+              else
+                FilledButton(
+                  onPressed: (_isSending || chat.isLoading) ? null : _send,
+                  style: FilledButton.styleFrom(
+                    shape: const CircleBorder(),
+                    padding: const EdgeInsets.all(14),
+                  ),
+                  child: (_isSending || chat.isLoading)
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.send),
                 ),
-                child: const Icon(Icons.send),
-              ),
             ],
           ),
           if (chat.error?.isNotEmpty == true)

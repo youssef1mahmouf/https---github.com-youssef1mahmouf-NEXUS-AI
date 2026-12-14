@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/l10n/app_strings.dart';
 import 'holographic_orb.dart';
 
 class WelcomeView extends StatelessWidget {
@@ -9,6 +10,7 @@ class WelcomeView extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final strings = AppStrings.of(context);
     final width = MediaQuery.of(context).size.width;
     final orbSize = (width * 0.32).clamp(180.0, 260.0);
     return Center(
@@ -31,7 +33,7 @@ class WelcomeView extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Your privacy-respecting AI assistant',
+              strings.welcomeSubtitle,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
                 color: scheme.onSurfaceVariant,
@@ -58,7 +60,7 @@ class WelcomeView extends StatelessWidget {
                 ],
               ),
               child: Text(
-                'Start a conversation below',
+                strings.startConversationHint,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),

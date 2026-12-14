@@ -8,8 +8,9 @@ import 'core/services/real_live_voice_service.dart';
 import 'core/services/speech_service.dart';
 import 'core/services/storage_service.dart';
 import 'core/services/tts_service.dart';
-import 'features/chat/providers/chat_provider.dart';
+import 'core/settings/settings_provider.dart';
 import 'core/theme/theme_provider.dart';
+import 'features/chat/providers/chat_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,14 +18,20 @@ Future<void> main() async {
   final storage = SharedPreferencesStorageService(prefs: prefs);
   final themeProvider = ThemeProvider(prefs: prefs);
   await themeProvider.load();
+  final settingsProvider = SettingsProvider(prefs: prefs);
+  await settingsProvider.load();
+  final apiService = ChatApiService(
+    baseUrlProvider: () => settingsProvider.apiBaseUrl,
+  );
   final chatProvider = ChatProvider(
     storage: storage,
-    apiService: ChatApiService(),
+    apiService: apiService,
+    settings: settingsProvider,
   );
   await chatProvider.load();
   final tts = FlutterTextToSpeechService();
   final liveVoice = RealLiveVoiceService(
-    api: ChatApiService(),
+    api: apiService,
     chatProvider: chatProvider,
     tts: tts,
   );
@@ -37,8 +44,8 @@ Future<void> main() async {
       themeProvider: themeProvider,
       tts: tts,
       chatProvider: chatProvider,
+      settingsProvider: settingsProvider,
+      apiService: apiService,
     ),
   );
 }
-
-

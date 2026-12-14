@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/models/conversation.dart';
 import '../providers/chat_provider.dart';
 
@@ -8,6 +10,7 @@ class ConversationSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chat = context.watch<ChatProvider>();
+    final strings = AppStrings.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return SizedBox(
       width: 280,
@@ -35,7 +38,7 @@ class ConversationSidebar extends StatelessWidget {
               child: FilledButton.icon(
                 onPressed: () => chat.createConversation(),
                 icon: const Icon(Icons.add_rounded),
-                label: const Text('New Conversation'),
+                label: Text(strings.newConversation),
                 style: FilledButton.styleFrom(
                   backgroundColor: Colors.transparent,
                   shadowColor: Colors.transparent,
@@ -49,7 +52,7 @@ class ConversationSidebar extends StatelessWidget {
             const SizedBox(height: 12),
             Expanded(
               child: chat.conversations.isEmpty
-                  ? _EmptyConversations()
+                  ? const _EmptyConversations()
                   : ListView.builder(
                       itemCount: chat.conversations.length,
                       itemBuilder: (context, i) {
@@ -74,6 +77,7 @@ class _EmptyConversations extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final strings = AppStrings.of(context);
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -87,7 +91,7 @@ class _EmptyConversations extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            'No conversations yet',
+            strings.noConversationsYet,
             style: TextStyle(
               color: isDark
                   ? Colors.white.withValues(alpha: 0.6)
@@ -97,7 +101,7 @@ class _EmptyConversations extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Start a new conversation to begin',
+            strings.startNewToBegin,
             style: TextStyle(
               color: isDark
                   ? Colors.white.withValues(alpha: 0.4)
@@ -124,6 +128,7 @@ class _ConversationTileState extends State<_ConversationTile> {
   @override
   Widget build(BuildContext context) {
     final chat = context.read<ChatProvider>();
+    final strings = AppStrings.of(context);
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return MouseRegion(
@@ -156,7 +161,9 @@ class _ConversationTileState extends State<_ConversationTile> {
                 ]
               : null,
         ),
-        child: ListTile(
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListTile(
           dense: true,
           title: Text(
             widget.conversation.title,
@@ -167,7 +174,7 @@ class _ConversationTileState extends State<_ConversationTile> {
             ),
           ),
           subtitle: Text(
-            ' messages',
+            strings.messageCountLabel(widget.conversation.messages.length),
             style: Theme.of(context).textTheme.labelSmall,
           ),
           onTap: () => chat.selectConversation(widget.conversation.id),
@@ -180,20 +187,21 @@ class _ConversationTileState extends State<_ConversationTile> {
                 final res = await showDialog<String>(
                   context: context,
                   builder: (ctx) => AlertDialog(
-                    title: const Text('Rename conversation'),
+                    title: Text(strings.renameConversation),
                     content: TextField(controller: ctrl, autofocus: true),
                     actions: [
                       TextButton(
                         onPressed: () => Navigator.pop(ctx),
-                        child: const Text('Cancel'),
+                        child: Text(strings.cancel),
                       ),
                       FilledButton(
                         onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-                        child: const Text('Save'),
+                        child: Text(strings.save),
                       ),
                     ],
                   ),
                 );
+                ctrl.dispose();
                 if (res != null && res.isNotEmpty) {
                   await chat.renameConversation(widget.conversation.id, res);
                 }
@@ -201,11 +209,12 @@ class _ConversationTileState extends State<_ConversationTile> {
                 await chat.deleteConversation(widget.conversation.id);
               }
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'rename', child: Text('Rename')),
-              PopupMenuItem(value: 'delete', child: Text('Delete')),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'rename', child: Text(strings.rename)),
+              PopupMenuItem(value: 'delete', child: Text(strings.delete)),
             ],
           ),
+        ),
         ),
       ),
     );

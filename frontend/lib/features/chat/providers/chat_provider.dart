@@ -4,14 +4,20 @@ import 'package:flutter/material.dart';
 import 'package:nexus_ai/core/models/conversation.dart';
 import 'package:nexus_ai/core/services/api_service.dart';
 import 'package:nexus_ai/core/services/storage_service.dart';
+import 'package:nexus_ai/core/settings/settings_provider.dart';
 
 class ChatProvider extends ChangeNotifier {
-  ChatProvider({required StorageService storage, ChatApiService? apiService})
-      : _storage = storage,
-        _api = apiService;
+  ChatProvider({
+    required StorageService storage,
+    ChatApiService? apiService,
+    SettingsProvider? settings,
+  })  : _storage = storage,
+        _api = apiService,
+        _settings = settings;
 
   final StorageService _storage;
   final ChatApiService? _api;
+  final SettingsProvider? _settings;
   List<Conversation> _conversations = [];
   Conversation? _activeConversation;
   String? _activeId;
@@ -20,6 +26,9 @@ class ChatProvider extends ChangeNotifier {
   bool _isStreaming = false;
   String? _streamingMessageId;
   bool _streamCancelled = false;
+  int _idSeq = 0;
+
+  String _nextId() => '${DateTime.now().microsecondsSinceEpoch}_${_idSeq++}';
 
   Future<void> load() async {
     final convs = await _storage.loadConversations();
@@ -51,11 +60,17 @@ class ChatProvider extends ChangeNotifier {
   bool get isStreaming => _isStreaming;
   String? get streamingMessageId => _streamingMessageId;
 
+  void clearError() {
+    if (_error == null) return;
+    _error = null;
+    notifyListeners();
+  }
+
   Future<Conversation> createConversation() async {
     final now = DateTime.now();
     final title = 'New Conversation ${_conversations.length + 1}';
     final conversation = Conversation(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: _nextId(),
       title: title,
       createdAt: now,
       updatedAt: now,
@@ -113,7 +128,7 @@ class ChatProvider extends ChangeNotifier {
   Future<void> sendMessage(
     String text, {
     List<Attachment> attachments = const [],
-    bool stream = true,
+    bool? stream,
   }) async {
     // Block concurrent operations: never start a new send while loading or
     // streaming. This prevents duplicate/overlapping assistant messages.
@@ -127,7 +142,7 @@ class ChatProvider extends ChangeNotifier {
     _error = null;
     final conversationId = conv.id;
     final msg = Message(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: _nextId(),
       conversationId: conversationId,
       content: text,
       isUser: true,
@@ -149,9 +164,50 @@ class ChatProvider extends ChangeNotifier {
 
     if (_api == null) return;
 
+    final prompt = await _buildPromptWithUploads(text, attachments);
+    final useStream = stream ?? _settings?.streamResponses ?? true;
+
+    await _requestAssistantReply(
+      prompt: prompt,
+      conversationId: conversationId,
+      previousMessages: previousMessages,
+      stream: useStream,
+    );
+  }
+
+  Future<String> _buildPromptWithUploads(
+    String text,
+    List<Attachment> attachments,
+  ) async {
+    if (attachments.isEmpty || _api == null) return text;
+    final labels = <String>[];
+    for (final att in attachments) {
+      try {
+        final uploaded = await _api.uploadAttachment(att);
+        if (uploaded != null) {
+          labels.add('${att.name} (uploaded id: ${uploaded['id']})');
+        } else {
+          labels.add(att.name);
+        }
+      } catch (_) {
+        labels.add(att.name);
+      }
+    }
+    final summary = '[Attachments: ${labels.join(', ')}]';
+    if (text.trim().isEmpty) return summary;
+    return '$text\n\n$summary';
+  }
+
+  Future<void> _requestAssistantReply({
+    required String prompt,
+    required String conversationId,
+    required List<Message> previousMessages,
+    required bool stream,
+  }) async {
+    if (_api == null) return;
     if (stream) {
       return _sendMessageStream(
-        text: text,
+        text: prompt,
         conversationId: conversationId,
         previousMessages: previousMessages,
       );
@@ -160,22 +216,19 @@ class ChatProvider extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
-      final history = previousMessages
-          .map((m) => {
-                'role': m.isUser ? 'user' : 'assistant',
-                'content': m.content,
-              })
-          .toList();
+      final history = _toHistoryPayload(previousMessages);
       final reply = await _api.chat(
-        message: text,
+        message: prompt,
         conversationId: conversationId,
         history: history,
+        model: _settings?.selectedModel,
+        provider: _settings?.selectedProvider,
       );
       final targetIdx = _conversations.indexWhere((c) => c.id == conversationId);
       if (targetIdx < 0) return;
       final target = _conversations[targetIdx];
       final assistantMsg = Message(
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        id: _nextId(),
         conversationId: conversationId,
         content: reply,
         isUser: false,
@@ -196,6 +249,18 @@ class ChatProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  List<Map<String, String>> _toHistoryPayload(List<Message> messages) {
+    return messages
+        .where((m) => m.content.trim().isNotEmpty)
+        .map(
+          (m) => {
+            'role': m.isUser ? 'user' : 'assistant',
+            'content': m.content,
+          },
+        )
+        .toList();
   }
 
   /// Streams the assistant reply progressively into an assistant message
@@ -223,7 +288,7 @@ class ChatProvider extends ChangeNotifier {
 
     // Create a placeholder assistant message so the UI can show progressive
     // streaming content immediately.
-    final placeholderId = DateTime.now().microsecondsSinceEpoch.toString();
+    final placeholderId = _nextId();
     _streamingMessageId = placeholderId;
     final placeholder = Message(
       id: placeholderId,
@@ -252,16 +317,13 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final history = previousMessages
-          .map((m) => {
-                'role': m.isUser ? 'user' : 'assistant',
-                'content': m.content,
-              })
-          .toList();
+      final history = _toHistoryPayload(previousMessages);
       await for (final chunk in _api.chatStream(
         message: text,
         conversationId: conversationId,
         history: history,
+        model: _settings?.selectedModel,
+        provider: _settings?.selectedProvider,
       )) {
         if (_streamCancelled) break;
         final curIdx = _conversations.indexWhere((c) => c.id == conversationId);
@@ -306,31 +368,51 @@ class ChatProvider extends ChangeNotifier {
 
   Future<void> resendMessage(Message message) async {
     if (_activeConversation == null) return;
+    if (_isLoading || _isStreaming) return;
+    final conv = _activeConversation!;
+    final previousMessages = List<Message>.from(conv.messages);
     final msg = Message(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
-      conversationId: _activeConversation!.id,
+      id: _nextId(),
+      conversationId: conv.id,
       content: message.content,
       isUser: message.isUser,
       createdAt: DateTime.now(),
       attachments: message.attachments,
     );
-    _activeConversation = _activeConversation!.copyWith(
-      messages: [..._activeConversation!.messages, msg],
+    _activeConversation = conv.copyWith(
+      messages: [...conv.messages, msg],
       updatedAt: DateTime.now(),
     );
     await _persistActiveConversation();
     notifyListeners();
+
+    if (_api != null && message.isUser) {
+      _error = null;
+      final prompt = await _buildPromptWithUploads(
+        message.content,
+        message.attachments,
+      );
+      await _requestAssistantReply(
+        prompt: prompt,
+        conversationId: conv.id,
+        previousMessages: previousMessages,
+        stream: _settings?.streamResponses ?? true,
+      );
+    }
   }
 
   Future<void> editAndResend(Message message, String newText) async {
     if (_activeConversation == null || newText.trim().isEmpty) return;
-    final idx = _activeConversation!.messages.indexWhere(
+    if (_isLoading || _isStreaming) return;
+    final conv = _activeConversation!;
+    final idx = conv.messages.indexWhere(
       (m) => m.id == message.id,
     );
     if (idx >= 0) {
+      final previousMessages = List<Message>.from(conv.messages);
       final updatedMsg = Message(
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
-        conversationId: _activeConversation!.id,
+        id: _nextId(),
+        conversationId: conv.id,
         content: newText,
         isUser: message.isUser,
         createdAt: DateTime.now(),
@@ -338,13 +420,26 @@ class ChatProvider extends ChangeNotifier {
         sources: message.sources,
         isEdited: true,
       );
-      _activeConversation = _activeConversation!.copyWith(
-        messages: List<Message>.from(_activeConversation!.messages)
-          ..add(updatedMsg),
+      _activeConversation = conv.copyWith(
+        messages: List<Message>.from(conv.messages)..add(updatedMsg),
         updatedAt: DateTime.now(),
       );
       await _persistActiveConversation();
       notifyListeners();
+
+      if (_api != null && message.isUser) {
+        _error = null;
+        final prompt = await _buildPromptWithUploads(
+          newText,
+          message.attachments,
+        );
+        await _requestAssistantReply(
+          prompt: prompt,
+          conversationId: conv.id,
+          previousMessages: previousMessages,
+          stream: _settings?.streamResponses ?? true,
+        );
+      }
     }
   }
 

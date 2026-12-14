@@ -1,6 +1,8 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/l10n/app_strings.dart';
+import '../../../core/services/api_service.dart';
 import '../../../core/services/attachment_service.dart';
 import '../../../core/services/live_voice_service.dart';
 import '../../../core/services/speech_service.dart';
@@ -8,11 +10,12 @@ import '../../../core/services/tts_service.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../shared/widgets/ambient_background.dart';
 import '../../../shared/widgets/glass_container.dart';
+import '../../settings/screens/settings_screen.dart';
 import '../providers/chat_provider.dart';
 import '../widgets/composer.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/sidebar.dart';
-
+import '../widgets/welcome_view.dart';
 
 class ChatHomeScreen extends StatelessWidget {
   const ChatHomeScreen({
@@ -21,18 +24,21 @@ class ChatHomeScreen extends StatelessWidget {
     required this.attachments,
     required this.liveVoice,
     this.tts,
+    this.apiService,
   });
 
   final SpeechService speech;
   final AttachmentService attachments;
   final LiveVoiceService liveVoice;
   final TextToSpeechService? tts;
+  final ChatApiService? apiService;
 
   @override
   Widget build(BuildContext context) {
     final chat = context.watch<ChatProvider>();
     final conversation = chat.activeConversation;
     final theme = context.watch<ThemeProvider>();
+    final strings = AppStrings.of(context);
     final isDark =
         theme.mode == ThemeMode.dark ||
         (theme.mode == ThemeMode.system &&
@@ -46,18 +52,34 @@ class ChatHomeScreen extends StatelessWidget {
           backgroundColor: Colors.transparent,
           elevation: 0,
           title: Text(
-            conversation?.title ?? 'Nexus AI',
+            conversation?.title ?? strings.appTitle,
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
           actions: [
             IconButton(
-              tooltip: 'Toggle theme',
+              tooltip: strings.newConversation,
+              icon: const Icon(Icons.add_comment_outlined),
+              onPressed: () => chat.createConversation(),
+            ),
+            IconButton(
+              tooltip: strings.toggleTheme,
               icon: Icon(
                 theme.mode == ThemeMode.dark
                     ? Icons.light_mode_rounded
                     : Icons.dark_mode_rounded,
               ),
               onPressed: theme.toggle,
+            ),
+            IconButton(
+              tooltip: strings.settings,
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SettingsScreen(apiService: apiService),
+                  ),
+                );
+              },
             ),
           ],
         ),
@@ -67,7 +89,7 @@ class ChatHomeScreen extends StatelessWidget {
                 child: GlassContainer(
                   borderRadius: 0,
                   blur: 24,
-                  child: SafeArea(child: ConversationSidebar()),
+                  child: const SafeArea(child: ConversationSidebar()),
                 ),
               )
             : null,
@@ -91,16 +113,7 @@ class ChatHomeScreen extends StatelessWidget {
                       switchOutCurve: Curves.easeInCubic,
                       child:
                           conversation == null || conversation.messages.isEmpty
-                          ? const Center(
-                              key: ValueKey('welcome'),
-                              child: Text(
-                                'Start a conversation to begin',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  color: Colors.grey,
-                                ),
-                              ),
-                            )
+                          ? const WelcomeView(key: ValueKey('welcome'))
                           : ListView.builder(
                               key: const ValueKey('messages'),
                               padding: const EdgeInsets.symmetric(vertical: 12),

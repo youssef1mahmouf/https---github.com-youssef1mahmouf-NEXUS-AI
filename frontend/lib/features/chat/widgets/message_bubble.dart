@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/models/conversation.dart';
 import '../../../core/services/tts_service.dart';
 import '../providers/chat_provider.dart';
@@ -17,6 +18,7 @@ class MessageBubble extends StatelessWidget {
     final isUser = message.isUser;
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final strings = AppStrings.of(context);
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -36,7 +38,7 @@ class MessageBubble extends StatelessWidget {
               : null,
           color: isUser
               ? null
-              : (isDark ? Colors.white : Colors.white).withValues(
+              : Colors.white.withValues(
                   alpha: isDark ? 0.08 : 0.65,
                 ),
           borderRadius: BorderRadius.circular(20),
@@ -59,18 +61,24 @@ class MessageBubble extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (message.content.isNotEmpty)
-              Text(
+              SelectableText(
                 message.content,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: isUser ? Colors.white : scheme.onSurface,
                   height: 1.4,
                 ),
+              )
+            else if (!isUser)
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
             if (message.isEdited)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  '(edited)',
+                  strings.edited,
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: isUser ? Colors.white70 : scheme.onSurfaceVariant,
                     fontStyle: FontStyle.italic,
@@ -90,7 +98,7 @@ class MessageBubble extends StatelessWidget {
             if (message.sources.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(
-                'Sources: ${message.sources.join(', ')}',
+                '${strings.sourcesPrefix} ${message.sources.join(', ')}',
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   color: isUser ? Colors.white70 : scheme.onSurfaceVariant,
                 ),
@@ -111,36 +119,38 @@ class _ActionBar extends StatelessWidget {
   final TextToSpeechService? tts;
 
   Future<void> _copy(BuildContext context, String text) async {
+    final strings = AppStrings.of(context);
     await Clipboard.setData(ClipboardData(text: text));
     if (context.mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Copied to clipboard')));
+      ).showSnackBar(SnackBar(content: Text(strings.copiedToClipboard)));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final chat = context.read<ChatProvider>();
+    final strings = AppStrings.of(context);
     final isUser = message.isUser;
     if (isUser) {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            tooltip: 'Copy',
+            tooltip: strings.copy,
             iconSize: 16,
             icon: const Icon(Icons.copy),
             onPressed: () => _copy(context, message.content),
           ),
           IconButton(
-            tooltip: 'Resend',
+            tooltip: strings.resend,
             iconSize: 16,
             icon: const Icon(Icons.refresh),
             onPressed: () => chat.resendMessage(message),
           ),
           IconButton(
-            tooltip: 'Edit & Resend',
+            tooltip: strings.editAndResend,
             iconSize: 16,
             icon: const Icon(Icons.edit),
             onPressed: () async {
@@ -148,16 +158,16 @@ class _ActionBar extends StatelessWidget {
               final newText = await showDialog<String>(
                 context: context,
                 builder: (ctx) => AlertDialog(
-                  title: const Text('Edit message'),
+                  title: Text(strings.editMessage),
                   content: TextField(controller: controller, maxLines: 5),
                   actions: [
                     TextButton(
                       onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Cancel'),
+                      child: Text(strings.cancel),
                     ),
                     FilledButton(
                       onPressed: () => Navigator.pop(ctx, controller.text),
-                      child: const Text('Resend'),
+                      child: Text(strings.resend),
                     ),
                   ],
                 ),
@@ -175,13 +185,13 @@ class _ActionBar extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
-          tooltip: 'Copy',
+          tooltip: strings.copy,
           iconSize: 16,
           icon: const Icon(Icons.copy),
           onPressed: () => _copy(context, message.content),
         ),
         IconButton(
-          tooltip: 'Copy code',
+          tooltip: strings.copyCode,
           iconSize: 16,
           icon: const Icon(Icons.code),
           onPressed: () {
@@ -190,7 +200,7 @@ class _ActionBar extends StatelessWidget {
           },
         ),
         IconButton(
-          tooltip: 'Read aloud',
+          tooltip: strings.readAloud,
           iconSize: 16,
           icon: const Icon(Icons.volume_up),
           onPressed: () async {
@@ -198,7 +208,7 @@ class _ActionBar extends StatelessWidget {
                 await (tts?.speak(message.content) ?? Future.value(false));
             if (!ok && context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Text-to-speech not available')),
+                SnackBar(content: Text(strings.ttsNotAvailable)),
               );
             }
           },
